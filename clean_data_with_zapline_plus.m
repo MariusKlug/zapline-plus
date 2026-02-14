@@ -328,7 +328,7 @@ if strcmp(noisefreqs,'line')
     % Suggestion: increase the range to 2 Hz, i.e.
     % (49 Hz < f < 51 Hz) OR (59 Hz < f < 60 Hz)
 
-    idx = (f > 49 & f < 50) | (f > 59 & f < 60);
+    idx = (f > 49 & f < 51) | (f > 59 & f < 61);
     
     % BF_noise_frequency_candidate_search (Suddha Sourav):
     % Index in 2D, take all channels (i.e. columns) into account by
