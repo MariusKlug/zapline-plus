@@ -326,7 +326,7 @@ if strcmp(noisefreqs,'line')
     % https://doi.org/10.1109/POWERCON48463.2020.9230532
     %
     % Suggestion: increase the range to 2 Hz, i.e.
-    % (49 Hz < f < 51 Hz) OR (59 Hz < f < 60 Hz)
+    % (49 Hz < f < 51 Hz) OR (59 Hz < f < 61 Hz)
 
     idx = (f > 49 & f < 51) | (f > 59 & f < 61);
     
