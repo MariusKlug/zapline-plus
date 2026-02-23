@@ -1,32 +1,34 @@
-function demo_high_fs_zapline_plus(mode)
+function demo_high_fs_zapline_plus(pv)
 % DEMO_HIGH_FS_ZAPLINE_PLUS  Demo Zapline-plus at 1 kHz sampling.
 % Generates synthetic multichannel EEG with 60 Hz line noise + harmonic
 % and shows pre/post noise-to-surround ratio.
 %
 % Usage:
 %   demo_high_fs_zapline_plus            % run comparison (new vs legacy)
-%   demo_high_fs_zapline_plus('new')     % run only new version
-%   demo_high_fs_zapline_plus('legacy')  % run only legacy (pre-interp bins)
+%   demo_high_fs_zapline_plus(mode= "new")     % run only new version
+%   demo_high_fs_zapline_plus(mode= "legacy")  % run only legacy (pre-interp bins)
 %
 % The script uses the new freqResHz parameter to keep fine FFT resolution
 % without downsampling. Legacy mode shadows nt_bias_fft with the
 % pre-interpolation implementation and fixes nfft at 1024 to mimic
 % previous behavior.
 
-if nargin<1 || isempty(mode)
-    mode = 'compare';
+arguments
+    pv.mode (1,1) string ="compare"
+    pv.srate (1,1) double = 1000; %Hz
+    pv.downsampleRate (1,1) double = NaN
 end
 
-rng(42); %#ok<*NASGU> reproducible
+
+%rng(42); %#ok<*NASGU> reproducible
 
 % Synthetic data parameters
-srate = 1000;           % Hz
 nCh   = 16;
 dur   = 180;             % seconds
 noiseFreq = 60.3; % Hz
 % Time vector
-nsamples = srate * dur;
-t = (0:nsamples-1)'/srate;
+nsamples = pv.srate * dur;
+t = (0:nsamples-1)'/pv.srate;
 
 % Baseline broadband activity
 signal = 0.5 * randn(nsamples, nCh);
@@ -42,32 +44,35 @@ raw = signal + lineNoise + 0.05*randn(nsamples, nCh);
 
 % Evaluate noise-to-surround ratio before cleaning
 win = hanning(4096);
-[pxxRaw, f] = pwelch(raw(:,1), win, [], [], srate);
+[pxxRaw, f] = pwelch(raw(:,1), win, [], [], pv.srate);
 [ratioRaw, noiseBand, surroundBand] = local_ratio(pxxRaw, f);
 
-doNew = any(strcmpi(mode, {'new','compare'}));
-doLegacy = any(strcmpi(mode, {'legacy','compare'}));
+doNew = any(ismember(["new" "compare"] ,pv.mode));
+doLegacy = any(ismember(["legacy" "compare"],pv.mode));
 
 if doNew
-    [cleanedNew, zapCfgNew, analyticsNew] = clean_data_with_zapline_plus(raw, srate, ...
+    [cleanedNew, zapCfgNew, analyticsNew] = clean_data_with_zapline_plus(raw, pv.srate, ...
         'noisefreqs', noiseFreq, ...
         'freqResHz', 0.25, ...
         'plotResults', 0, ...
         'chunkLength', 0, ...
         'minChunkLength', 10);
 
-    [pxxCleanNew, ~] = pwelch(cleanedNew(:,1), win, [], [], srate);
+    [pxxCleanNew, ~] = pwelch(cleanedNew(:,1), win, [], [], pv.srate);
     ratioCleanNew = local_ratio(pxxCleanNew, f, noiseBand, surroundBand);
 end
 
 if doLegacy
-    legacyPath = fullfile(fileparts(mfilename('fullpath')), 'legacy_nt');
-    addpath(legacyPath);
-    cleanupPath = onCleanup(@() rmpath(legacyPath)); %#ok<NASGU> ensure path is cleaned
-
+    % Ensure legacy path has a defined sampling rate even without downsampling
+    srate = pv.srate;
     % Force coarse resolution to mimic legacy defaults (nfft=1024)
+    if ~isnan(pv.downsampleRate)
+        % Downsample first
+        raw = downsample(raw,pv.srate/pv.downsampleRate);
+        srate =pv.downsampleRate;
+    end
+       
     freqResLegacy = srate/1024;
-
     [cleanedLegacy, zapCfgLegacy, analyticsLegacy] = clean_data_with_zapline_plus(raw, srate, ...
         'noisefreqs', noiseFreq, ...
         'freqResHz', freqResLegacy, ...
@@ -75,8 +80,8 @@ if doLegacy
         'chunkLength', 0, ...
         'minChunkLength', 10);
 
-    [pxxCleanLegacy, ~] = pwelch(cleanedLegacy(:,1), win, [], [], srate);
-    ratioCleanLegacy = local_ratio(pxxCleanLegacy, f, noiseBand, surroundBand);
+    [pxxCleanLegacy, fLegacy] = pwelch(cleanedLegacy(:,1), win, [], [], srate);
+    ratioCleanLegacy = local_ratio(pxxCleanLegacy, fLegacy);
 end
 
 fprintf('Noise-to-surround ratio at 60 Hz (channel 1)\n');
