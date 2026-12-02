@@ -20,13 +20,33 @@ filt=zeros(nfft/2+1,1);
 
 if size(freq,1)==1
     for k=1:size(freq,2)
-        idx=round(freq(1,k)*nfft+0.5);
-        filt(idx)=1;
+        idxFloat=freq(1,k)*nfft+1; % fractional bin location
+        idxFloat=max(1,min(idxFloat,nfft/2+1));
+        idx0=floor(idxFloat);
+        idx1=min(idx0+1,nfft/2+1);
+        w=idxFloat-idx0; % linear weight toward upper bin
+        filt(idx0)=filt(idx0)+(1-w);
+        if idx1~=idx0
+            filt(idx1)=filt(idx1)+w;
+        end
     end
 elseif size(freq,1)==2
     for k=1:size(freq,2)
-        idx=round(freq(1,k)*nfft+0.5) : round(freq(2,k)*nfft+0.5);
-        filt(idx)=1;
+        startFloat=freq(1,k)*nfft+1;
+        endFloat=freq(2,k)*nfft+1;
+        startFloat=max(1,min(startFloat,nfft/2+1));
+        endFloat=max(1,min(endFloat,nfft/2+1));
+        idxStart=floor(startFloat);
+        idxEnd=ceil(endFloat);
+        idxStart=max(idxStart,1); idxEnd=max(idxEnd,idxStart);
+        filt(idxStart:idxEnd)=1;
+        % soften edges if fractional
+        if idxStart<=nfft/2+1
+            filt(idxStart)=max(filt(idxStart),1-(startFloat-idxStart));
+        end
+        if idxEnd<=nfft/2+1
+            filt(idxEnd)=max(filt(idxEnd),endFloat-idxEnd+1);
+        end
     end
 else
     error('freq should have one or two rows');

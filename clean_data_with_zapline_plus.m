@@ -48,6 +48,8 @@
 %                                       cleaning is adapted. (default = 0.005)
 %   maxProportionBelowLower         - proportion of frequency samples that may be above the lower threshold before
 %                                       cleaning is adapted. (default = 0.005)
+%   freqResHz                       - target frequency resolution (Hz) for Zapline DSS FFT. Higher srate will auto-
+%                                       increase FFT length to reach this resolution. (default = 0.25 Hz)
 %   noiseCompDetectSigma            - initial sigma threshold for iterative outlier detection of noise components to be
 %                                       removed. Will be automatically adapted if "adaptiveSigma" is set to 1 (default = 3)
 %   adaptiveSigma                   - bool. if automatic adaptation of noiseCompDetectSigma should be used. Also adapts
@@ -158,6 +160,7 @@ addOptional(p, 'maxProportionAboveUpper', 0.005, @(x) validateattributes(x,{'num
 addOptional(p, 'maxProportionBelowLower', 0.005, @(x) validateattributes(x,{'numeric'},{'positive','scalar'},'clean_EEG_with_zapline','maxProportionBelowLower'))
 addOptional(p, 'adaptiveNremove', 1, @(x) validateattributes(x,{'numeric','logical'},{'scalar','binary'},'clean_EEG_with_zapline','adaptiveNremove'));
 addOptional(p, 'noiseCompDetectSigma', 3, @(x) validateattributes(x,{'numeric'},{'scalar','positive'},'clean_EEG_with_zapline','noiseCompDetectSigma'));
+addOptional(p, 'freqResHz', 0.25, @(x) validateattributes(x,{'numeric'},{'positive','scalar'},'clean_EEG_with_zapline','freqResHz'))
 addOptional(p, 'adaptiveSigma', 1, @(x) validateattributes(x,{'numeric','logical'},{'scalar','binary'},'clean_EEG_with_zapline','adaptiveSigma'));
 addOptional(p, 'minsigma', 2.5, @(x) validateattributes(x,{'numeric'},{'positive','scalar'},'clean_EEG_with_zapline','minsigma'))
 addOptional(p, 'maxsigma', 5, @(x) validateattributes(x,{'numeric'},{'positive','scalar'},'clean_EEG_with_zapline','maxsigma'))
@@ -208,17 +211,12 @@ segmentLength = p.Results.segmentLength;
 minChunkLength = p.Results.minChunkLength;
 prominenceQuantile = p.Results.prominenceQuantile;
 saveSpectra = p.Results.saveSpectra;
+freqResHz = p.Results.freqResHz;
+
+% choose Zapline FFT length to reach desired frequency resolution while keeping a floor of 1024 points
+zaplineNfft = max(1024, 2^nextpow2(ceil(srate/freqResHz)));
 
 % finalize inputs
-
-if srate > 500
-    warning(sprintf(['\n--------------------------------------- WARNING -----------------------------------------------',...
-        '\n\nIt is recommended to downsample the data to around 250Hz to 500Hz before applying Zapline-plus!\n\n',...
-        '                      Current srate is ' num2str(srate) '. Results may be suboptimal!\n\n',...
-        '--------------------------------------- WARNING -----------------------------------------------']))
-end
-
-
 
 while ~overwritePlot && ishandle(figBase+1)
     figBase = figBase+100;
@@ -270,11 +268,14 @@ zaplineConfig.nkeep = nkeep;
 zaplineConfig.segmentLength = segmentLength;
 zaplineConfig.minChunkLength = minChunkLength;
 zaplineConfig.prominenceQuantile = prominenceQuantile;
+zaplineConfig.freqResHz = freqResHz;
+zaplineConfig.nfft = zaplineNfft;
 
 
 % initialize results in case no noise frequenc is found
 [pxx_clean_log resSigmaFinal resProportionRemoved resProportionRemovedNoise resProportionRemovedBelowNoise resProportionBelowLower...
     resProportionAboveUpper resRatioNoiseRaw resRatioNoiseClean resNremoveFinal resScores resNoisePeaks resFoundNoise] = deal([]);
+cleanData = data;
 
 %% Clean each frequency one after another
 
@@ -288,8 +289,6 @@ if ~isempty(flat_channels_idx)
     
     data(:,flat_channels_idx) = [];
 end
-
-cleanData = data;
 
 disp('Computing initial spectrum...')
 % compute spectrum with frequency resolution of winSizeCompleteSpectrum
@@ -309,7 +308,7 @@ if strcmp(noisefreqs,'line')
     
     lineonly = 1;
     % relative 50 Hz power
-
+    
     % BF_wider_linefrequency_search_range (Suddha Sourav):
     % Previously line frequency was searched in the following ranges:
     % (49.9 Hz < f < 50.1 Hz) OR (59.9 Hz < f < 60.1 Hz). The frequency range
@@ -327,9 +326,9 @@ if strcmp(noisefreqs,'line')
     % https://doi.org/10.1109/POWERCON48463.2020.9230532
     %
     % Suggestion: increase the range to 2 Hz, i.e.
-    % (49 Hz < f < 51 Hz) OR (59 Hz < f < 60 Hz)
+    % (49 Hz < f < 51 Hz) OR (59 Hz < f < 61 Hz)
 
-    idx = (f > 49 & f < 50) | (f > 59 & f < 60);
+    idx = (f > 49 & f < 51) | (f > 59 & f < 61);
     
     % BF_noise_frequency_candidate_search (Suddha Sourav):
     % Index in 2D, take all channels (i.e. columns) into account by
@@ -491,6 +490,9 @@ while i_noisefreq <= length(noisefreqs)
             %             end
             
             chunk = data(chunkIndices(iChunk):chunkIndices(iChunk+1)-1,:);
+
+            % cap Zapline FFT to chunk length but keep desired resolution when possible
+            this_zaplineConfig_chunk.nfft = min(thisZaplineConfig.nfft, size(chunk,1));
             
             % find flat channels and store, remove from dataset to work on
 
